@@ -38,9 +38,7 @@ def run(req: Request):
     except PERTError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    # ✅ Гистограмма строится из реального массива T
     res['hist'] = histogram(res['T_array'])
-    # Не отправляем клиенту весь массив (может быть 500k чисел)
     del res['T_array']
     return res
 

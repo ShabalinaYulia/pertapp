@@ -1,6 +1,5 @@
 const tbody = document.querySelector('#works tbody');
 
-// ---------- Утилиты ----------
 function addRow(id = '', preds = '', to = 1, tm = 2, tp = 3) {
   const tr = document.createElement('tr');
   tr.innerHTML = `
@@ -49,7 +48,6 @@ function showError(msg) {
   showError._t = setTimeout(() => { el.style.display = 'none'; }, 6000);
 }
 
-// ---------- Инициализация: демо-данные ----------
 function seedDemo() {
   tbody.innerHTML = '';
   addRow('A', '',    2, 4, 6);
@@ -60,10 +58,7 @@ function seedDemo() {
 }
 seedDemo();
 
-// ---------- Кнопка "Add Task" ----------
 document.getElementById('add').onclick = () => addRow();
-
-// ---------- Запуск ----------
 document.getElementById('run').onclick = async () => {
   const works    = readWorks();
   const T_target = +document.getElementById('Ttarget').value;
@@ -102,7 +97,6 @@ document.getElementById('run').onclick = async () => {
     document.getElementById('res-q').textContent =
       `${data.q50.toFixed(1)} / ${data.q80.toFixed(1)} / ${data.q90.toFixed(1)}`;
 
-    // Критичность
     const cpEl = document.getElementById('res-cp');
     if (cpEl) {
       cpEl.innerHTML = Object.entries(data.work_criticality)
@@ -122,7 +116,6 @@ document.getElementById('run').onclick = async () => {
   }
 };
 
-// ---------- Гистограмма ----------
 function drawHistogram(hist, Ttarget) {
   const canvas = document.getElementById('chart');
   const ctx = canvas.getContext('2d');

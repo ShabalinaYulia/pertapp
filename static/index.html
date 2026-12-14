@@ -3,12 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PERT • Monte-Carlo Analysis</title>
+  <title>PERT</title>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-color: #f7f9fc;
-      --pink-light: #ffd1dc; --pink-dark: #ff8fa3;
+      --bg-color: #f7f9fc; --pink-light: #ffd1dc; --pink-dark: #ff8fa3;
       --blue-light: #d0e3ff; --blue-dark: #8ab6f9;
       --text-main: #2c3e50; --text-muted: #7f8c8d;
       --card-bg: rgba(255, 255, 255, 0.85);
@@ -54,8 +53,6 @@
     button.btn-add { background: transparent; color: var(--blue-dark); box-shadow: none; border: 2px dashed var(--blue-light); padding: 10px; margin-top: 10px; }
     button.btn-add:hover { background: var(--blue-light); color: white; border-style: solid; }
     button.btn-del { background: transparent; color: var(--danger); box-shadow: none; padding: 6px; width: auto; margin: 0; border-radius: 8px; font-size: 1.2rem; line-height: 1; }
-    button.btn-secondary { background: white; color: var(--text-main); border: 1px solid rgba(0,0,0,0.1); box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-top: 10px; }
-    button.btn-secondary:hover { background: #f8f9fa; }
 
     .settings { display: flex; gap: 15px; margin: 20px 0; background: rgba(255,255,255,0.5); padding: 15px; border-radius: 16px; align-items: flex-end; }
     .settings label { font-size: 0.8rem; color: var(--text-muted); display: flex; flex-direction: column; gap: 6px; flex: 1; font-weight: 500; }
@@ -68,7 +65,6 @@
     .metric .label { font-size: 0.8rem; color: var(--text-muted); font-weight: 500; }
     .metric .value { font-size: 1.3rem; font-weight: 700; }
     .metric .value.highlight { color: var(--pink-dark); }
-    .metric .value.good { color: var(--success); }
     
     .preset-box { margin-bottom: 20px; padding: 15px; background: rgba(138,182,249,0.1); border-radius: 16px; border: 1px solid var(--blue-light); }
     .preset-box label { font-size: 0.8rem; font-weight: 600; color: var(--text-main); display: block; margin-bottom: 8px; }
@@ -131,11 +127,11 @@
       <button class="btn-add" id="add">+ Добавить задачу</button>
 
       <div class="settings">
-        <label>Целевой срок (дней) <input id="Ttarget" type="number" value="25" step="0.1"></label>
+        <label>Целевой срок (дней) <input id="Ttarget" type="number" value="25" step="1"></label>
         <label>Итераций Монте-Карло <input id="N" type="number" value="20000" step="1000"></label>
       </div>
 
-      <button id="run">Запустить</button>
+      <button id="run">Запустить симуляцию</button>
     </div>
 
     <div class="card results-panel">
@@ -145,59 +141,65 @@
         <span class="label">Ожидаемая длительность (Mean)</span>
         <span class="value" id="res-mean">—</span>
       </div>
-      <div class="metric">
-        <span class="label">Детерминированная оценка (PERT)</span>
-        <span class="value" id="res-det" style="font-size: 1rem; color: var(--text-muted);">—</span>
+      
+      <div class="metric" style="background: #fff3cd; border: 1px solid #ffe69c;">
+        <span class="label" title="Классический PERT игнорирует слияние путей, завышая вероятность успеха (Merge Bias)">
+          Вероятность (Классический PERT)
+        </span>
+        <span class="value" id="res-classic-prob" style="font-size: 1.1rem; color: #856404;">—</span>
       </div>
+      <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: -8px; padding: 0 20px 10px;">
+        Крит. путь: <span id="res-cp-path" style="font-weight: 600; color: var(--text-main);">—</span>
+      </div>
+
       <div class="metric">
-        <span class="label">Вероятность уложиться в срок</span>
+        <span class="label">Вероятность по Монте-Карло</span>
         <span class="value highlight" id="res-prob">—</span>
       </div>
+      
       <div class="metric" style="background: var(--blue-light); border: none;">
         <span class="label" style="color: var(--text-main);">Квантили (P50 / P80 / P90)</span>
         <span class="value" id="res-q" style="font-size: 1rem; font-weight: 600;">—</span>
       </div>
       
       <div style="margin-top: 10px;">
-        <span class="label" style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); display:block; margin-bottom: 8px;">Стохастическая критичность задач</span>
+        <span class="label" style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); display:block; margin-bottom: 8px;">Стохастическая критичность (Топ-5)</span>
         <div id="res-cp" style="font-size: 0.85rem; line-height: 1.6;">—</div>
       </div>
 
       <div style="margin-top: 10px;">
-        <span class="label" style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); display:block; margin-bottom: 8px;" title="Корреляция длительности задачи с общим сроком проекта">Анализ чувствительности (Риск-драйверы)</span>
-        <div id="res-sens" style="font-size: 0.85rem; line-height: 1.6;">—</div>
+        <span class="label" style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); display:block; margin-bottom: 8px;" title="Корреляция длительности задачи с общим сроком проекта">Диаграмма Торнадо (Риск-драйверы)</span>
+        <div id="res-tornado" style="font-size: 0.85rem; line-height: 1.6;">—</div>
       </div>
 
       <canvas id="chart"></canvas>
       <div style="text-align: center; font-size: 0.7rem; color: var(--text-muted); margin-top: 5px;">
-        Гистограмма распределения сроков проекта. Пунктир = целевой срок.
+        Гистограмма распределения сроков. Пунктир = целевой срок.
       </div>
     </div>
 
     <details class="methodology card">
-      <summary>📚 Методология и формулы (для пояснительной записки)</summary>
+      <summary>Методология (для пояснительной записки)</summary>
       <div class="methodology-content">
         <p><strong>1. Modified PERT (Vose, 2008):</strong> В отличие от классического PERT, использует параметр формы <span class="formula">λ = 4</span>, что гарантирует унимодальность бета-распределения и избегает вырожденных случаев, когда <span class="formula">t_m</span> близко к границам.</p>
-        <p><strong>2. Оценка параметров:</strong> Ожидаемое время <span class="formula">t_e = (t_o + 4t_m + t_p) / 6</span>, Дисперсия <span class="formula">σ² = ((t_p - t_o) / 6)²</span>.</p>
-        <p><strong>3. Стохастическая критичность:</strong> Рассчитывается не по одному детерминированному пути, а путем обратного прохода (Backward Pass) для каждой из <span class="formula">N</span> итераций Монте-Карло. Задача считается критической в итерации, если её резерв времени (Slack) < 10⁻⁹.</p>
-        <p><strong>4. Анализ чувствительности:</strong> Используется коэффициент корреляции Пирсона между вектором длительности отдельной задачи и вектором общей длительности проекта. Значение > 0.5 указывает на задачу, требующую приоритетного управления рисками.</p>
+        <p><strong>2. Merge Bias (Ошибка слияния):</strong> Классический метод предполагает, что длительность проекта определяется единственным критическим путем и имеет нормальное распределение. Однако при наличии сходящихся путей задержка на любом из них может сделать его критическим. Классическая формула игнорирует эту вероятность, систематически завышая оценку вероятности завершения в срок. Метод Монте-Карло учитывает все возможные пути.</p>
+        <p><strong>3. Стохастическая критичность:</strong> Рассчитывается путем обратного прохода для каждой из <span class="formula">N</span> итераций. Задача считается критической, если её резерв времени (Slack) < 10⁻⁹.</p>
+        <p><strong>4. Анализ чувствительности:</strong> Коэффициент корреляции Пирсона между вектором длительности задачи и вектором общей длительности проекта. Значение > 0.5 указывает на приоритетный риск-драйвер.</p>
       </div>
     </details>
   </div>
 
   <script>
     const tbody = document.querySelector('#works tbody');
-    let lastResultData = null;
 
-    // ---------- Утилиты ----------
     function addRow(id = '', preds = '', to = 1, tm = 2, tp = 3) {
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td><input class="id" value="${id}" placeholder="A" style="text-align:center; font-weight:600;"></td>
         <td><input class="preds" value="${preds}" placeholder="A, B"></td>
-        <td><input class="to" type="number" min="0" step="0.5" value="${to}"></td>
-        <td><input class="tm" type="number" min="0" step="0.5" value="${tm}"></td>
-        <td><input class="tp" type="number" min="0" step="0.5" value="${tp}"></td>
+        <td><input class="to" type="number" min="1" step="1" value="${to}"></td>
+        <td><input class="tm" type="number" min="1" step="1" value="${tm}"></td>
+        <td><input class="tp" type="number" min="1" step="1" value="${tp}"></td>
         <td><button class="btn-del" title="Удалить">×</button></td>`;
       tr.querySelector('.btn-del').onclick = () => tr.remove();
       tbody.appendChild(tr);
@@ -215,29 +217,28 @@
 
     function showError(msg) {
       const el = document.getElementById('error-box');
-      el.textContent = "⚠️ " + msg;
+      el.textContent = "ошибка " + msg;
       el.style.display = 'block';
       clearTimeout(showError._t);
       showError._t = setTimeout(() => { el.style.display = 'none'; }, 8000);
     }
 
-    // ---------- Примеры ----------
     const presets = {
       it: [
-        {id: 'A', preds: '', to: 3, tm: 5, tp: 7, name: 'Анализ требований'},
-        {id: 'B', preds: 'A', to: 5, tm: 8, tp: 12, name: 'Дизайн UI/UX'},
-        {id: 'C', preds: 'A', to: 4, tm: 6, tp: 10, name: 'Разработка Backend'},
-        {id: 'D', preds: 'B', to: 3, tm: 5, tp: 8, name: 'Верстка Frontend'},
-        {id: 'E', preds: 'C,D', to: 2, tm: 4, tp: 6, name: 'Интеграция и тестирование'},
-        {id: 'F', preds: 'E', to: 1, tm: 2, tp: 3, name: 'Деплой и сдача'}
+        {id: 'A', preds: '', to: 3, tm: 5, tp: 7},
+        {id: 'B', preds: 'A', to: 5, tm: 8, tp: 12},
+        {id: 'C', preds: 'A', to: 4, tm: 6, tp: 10},
+        {id: 'D', preds: 'B', to: 3, tm: 5, tp: 8},
+        {id: 'E', preds: 'C,D', to: 2, tm: 4, tp: 6},
+        {id: 'F', preds: 'E', to: 1, tm: 2, tp: 3}
       ],
       construction: [
-        {id: 'A', preds: '', to: 5, tm: 7, tp: 10, name: 'Подготовка участка'},
-        {id: 'B', preds: 'A', to: 10, tm: 14, tp: 20, name: 'Фундамент'},
-        {id: 'C', preds: 'B', to: 15, tm: 20, tp: 28, name: 'Возведение стен'},
-        {id: 'D', preds: 'C', to: 7, tm: 10, tp: 15, name: 'Кровельные работы'},
-        {id: 'E', preds: 'C', to: 12, tm: 15, tp: 22, name: 'Инженерные сети'},
-        {id: 'F', preds: 'D,E', to: 10, tm: 14, tp: 20, name: 'Внутренняя отделка'}
+        {id: 'A', preds: '', to: 5, tm: 7, tp: 10},
+        {id: 'B', preds: 'A', to: 10, tm: 14, tp: 20},
+        {id: 'C', preds: 'B', to: 15, tm: 20, tp: 28},
+        {id: 'D', preds: 'C', to: 7, tm: 10, tp: 15},
+        {id: 'E', preds: 'C', to: 12, tm: 15, tp: 22},
+        {id: 'F', preds: 'D,E', to: 10, tm: 14, tp: 20}
       ]
     };
 
@@ -249,20 +250,15 @@
       document.getElementById('Ttarget').value = key === 'it' ? 25 : 60;
     });
 
-    // Инициализация демо-данными (IT)
     document.getElementById('preset-select').value = 'it';
     document.getElementById('preset-select').dispatchEvent(new Event('change'));
-
-    // ---------- Кнопка "Add Task" ----------
     document.getElementById('add').onclick = () => addRow('', '', 1, 2, 3);
 
-    // ---------- Запуск ----------
     document.getElementById('run').onclick = async () => {
       const works = readWorks();
       const T_target = +document.getElementById('Ttarget').value;
       const N = +document.getElementById('N').value;
 
-      // Клиентская валидация
       if (!works.length) return showError("Добавьте хотя бы одну задачу.");
       const ids = new Set(works.map(w => w.id));
       for (const w of works) {
@@ -276,7 +272,7 @@
 
       const btn = document.getElementById('run');
       const oldText = btn.innerText;
-      btn.innerText = "⏳ Симуляция...";
+      btn.innerText = "Симуляция...";
       btn.disabled = true;
       document.getElementById('error-box').style.display = 'none';
 
@@ -289,11 +285,9 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Ошибка сервера");
 
-        lastResultData = data; // Для экспорта
-        //document.getElementById('export-csv').style.display = 'block';
-
         document.getElementById('res-mean').textContent = data.mean.toFixed(1) + " дн.";
-        document.getElementById('res-det').textContent = data.T_det.toFixed(1) + " дн.";
+        document.getElementById('res-classic-prob').textContent = (data.classic_prob * 100).toFixed(1) + "%";
+        document.getElementById('res-cp-path').textContent = data.critical_path.join(" → ");
         
         const probEl = document.getElementById('res-prob');
         const probPct = (data.P_target * 100).toFixed(1);
@@ -302,25 +296,28 @@
 
         document.getElementById('res-q').textContent = `${data.q50.toFixed(1)} / ${data.q80.toFixed(1)} / ${data.q90.toFixed(1)}`;
 
-        // Критичность
         const cpEl = document.getElementById('res-cp');
         cpEl.innerHTML = Object.entries(data.work_criticality)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5) // Топ-5
-          .map(([id, p]) => {
-            const riskClass = p > 0.7 ? 'high-risk' : '';
-            return `<span class="badge ${riskClass}" title="Вероятность нахождения на критическом пути">${id}: ${(p * 100).toFixed(0)}%</span>`;
-          }).join(' ') || 'Нет данных';
+          .sort((a, b) => b[1] - a[1]).slice(0, 5)
+          .map(([id, p]) => `<span class="badge ${p > 0.7 ? 'high-risk' : ''}">${id}: ${(p * 100).toFixed(0)}%</span>`).join(' ') || 'Нет данных';
 
-        // Чувствительность
-        const sensEl = document.getElementById('res-sens');
-        sensEl.innerHTML = Object.entries(data.sensitivity)
-          .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
-          .slice(0, 4)
-          .map(([id, corr]) => {
-            const pct = (corr * 100).toFixed(0);
-            return `<span class="badge" style="background: ${corr > 0.5 ? '#ffe6e6' : 'var(--blue-light)'}">${id}: r=${corr.toFixed(2)}</span>`;
-          }).join(' ') || 'Нет данных';
+        const sensData = Object.entries(data.sensitivity)
+          .map(([id, corr]) => ({ id, corr: Math.abs(corr) }))
+          .sort((a, b) => b.corr - a.corr).slice(0, 5);
+        const maxCorr = Math.max(...sensData.map(d => d.corr), 0.1);
+        
+        document.getElementById('res-tornado').innerHTML = sensData.map(d => {
+          const pct = (d.corr / maxCorr) * 100;
+          const color = d.corr > 0.5 ? 'var(--danger)' : 'var(--blue-dark)';
+          return `
+            <div style="display: flex; align-items: center; margin-bottom: 6px;">
+              <span style="width: 30px; font-weight: 600;">${d.id}</span>
+              <div style="flex: 1; background: rgba(0,0,0,0.05); height: 16px; border-radius: 8px; overflow: hidden; margin: 0 10px;">
+                <div style="width: ${pct}%; background: ${color}; height: 100%; border-radius: 8px;"></div>
+              </div>
+              <span style="width: 40px; text-align: right; font-weight: 600; color: ${color};">${d.corr.toFixed(2)}</span>
+            </div>`;
+        }).join('') || '<span style="color:var(--text-muted)">Недостаточно данных</span>';
 
         drawHistogram(data.hist, data.T_target);
       } catch (err) {
@@ -331,9 +328,6 @@
       }
     };
 
-   
-
-    // ---------- Гистограмма ----------
     function drawHistogram(hist, Ttarget) {
       const canvas = document.getElementById('chart');
       const ctx = canvas.getContext('2d');
@@ -353,74 +347,47 @@
       const bw = (W - pad.left - pad.right) / counts.length;
       const graphH = H - pad.top - pad.bottom;
 
-      // Сетка
-      ctx.strokeStyle = 'rgba(0,0,0,0.05)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1;
       for(let i=0; i<=4; i++) {
         const y = pad.top + (graphH * i / 4);
         ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
       }
 
-      // Столбцы
       counts.forEach((c, i) => {
         const h = (c / maxC) * graphH;
         const x = pad.left + i * bw;
         const y = pad.top + graphH - h;
         const binCenter = (edges[i] + edges[i + 1]) / 2;
-        
         ctx.fillStyle = binCenter <= Ttarget ? 'rgba(138,182,249,0.8)' : 'rgba(255,143,163,0.8)';
         const r = Math.min(4, bw / 2);
-        ctx.beginPath();
-        ctx.moveTo(x, y + r);
-        ctx.arcTo(x, y, x + r, y, r);
-        ctx.lineTo(x + bw - 1 - r, y);
-        ctx.arcTo(x + bw - 1, y, x + bw - 1, y + r, r);
-        ctx.lineTo(x + bw - 1, pad.top + graphH);
-        ctx.lineTo(x, pad.top + graphH);
-        ctx.closePath();
-        ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y + r); ctx.arcTo(x, y, x + r, y, r);
+        ctx.lineTo(x + bw - 1 - r, y); ctx.arcTo(x + bw - 1, y, x + bw - 1, y + r, r);
+        ctx.lineTo(x + bw - 1, pad.top + graphH); ctx.lineTo(x, pad.top + graphH); ctx.closePath(); ctx.fill();
       });
 
-      // Линия накопленной вероятности (S-кривая)
-      ctx.strokeStyle = '#2c3e50';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
+      ctx.strokeStyle = '#2c3e50'; ctx.lineWidth = 2; ctx.beginPath();
       cum_prob.forEach((p, i) => {
         const x = pad.left + (i * bw) + (bw/2);
         const y = pad.top + graphH - (p * graphH);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
 
-      // Линия целевого срока
       if (Ttarget >= min && Ttarget <= max) {
         const targetX = pad.left + ((Ttarget - min) / (max - min)) * (W - pad.left - pad.right);
-        ctx.strokeStyle = '#e74c3c';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
         ctx.beginPath(); ctx.moveTo(targetX, pad.top); ctx.lineTo(targetX, pad.top + graphH); ctx.stroke();
         ctx.setLineDash([]);
-        
-        ctx.fillStyle = '#e74c3c';
-        ctx.font = 'bold 11px Montserrat';
-        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e74c3c'; ctx.font = 'bold 11px Montserrat'; ctx.textAlign = 'center';
         ctx.fillText(`Цель: ${Ttarget}`, targetX, pad.top - 5);
       }
 
-      // Оси
-      ctx.fillStyle = '#7f8c8d';
-      ctx.font = '10px Montserrat';
-      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7f8c8d'; ctx.font = '10px Montserrat'; ctx.textAlign = 'center';
       ctx.fillText(min.toFixed(0), pad.left, H - 10);
       ctx.fillText(max.toFixed(0), W - pad.right, H - 10);
       ctx.fillText("Дни", W / 2, H - 2);
-      
-      ctx.save();
-      ctx.translate(12, H / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillText("Частота / Накопленная вероятность", 0, 0);
-      ctx.restore();
+      ctx.save(); ctx.translate(12, H / 2); ctx.rotate(-Math.PI / 2);
+      ctx.fillText("Частота / Накопленная вероятность", 0, 0); ctx.restore();
     }
   </script>
 </body>

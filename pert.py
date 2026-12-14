@@ -1,26 +1,25 @@
 import numpy as np
+import math
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Optional
+from typing import List, Dict, Any
 
 class PERTError(ValueError):
     """Ошибка входных данных / структуры графа."""
     pass
 
-
 @dataclass
 class WorkStats:
     id: str
-    t_e: float          # классическое ожидание PERT
-    var: float          # классическая дисперсия
-    alpha: float        # параметр формы бета
+    t_e: float
+    var: float
+    alpha: float
     beta: float
-    lo: float           # нижняя граница (t_o)
-    hi: float           # верхняя граница (t_p)
-    criticality: float = 0.0   # доля итераций на критическом пути
-    sensitivity: float = 0.0   # корреляция Пирсона с T
-    slack_mean: float = 0.0    # средний резерв времени
-
+    lo: float
+    hi: float
+    criticality: float = 0.0
+    sensitivity: float = 0.0
+    slack_mean: float = 0.0
 
 def _validate(works):
     if not works:
@@ -44,7 +43,6 @@ def _validate(works):
                 raise PERTError(f"Работа {w['id']}: предшественник '{p}' не найден.")
             if p == w['id']:
                 raise PERTError(f"Работа {w['id']} ссылается сама на себя.")
-
 
 def topo_sort(works):
     by_id = {w['id']: w for w in works}
@@ -70,12 +68,7 @@ def topo_sort(works):
             dfs(wid)
     return order
 
-
 def _beta_params_modified(w, lam=4.0):
-    """
-    Модифицированное бета-распределение (Vose, 2008).
-    Возвращает (alpha, beta, lo, hi).
-    """
     t_o, t_m, t_p = w['t_o'], w['t_m'], w['t_p']
     if t_p == t_o:
         return 1.0, 1.0, t_o, t_o
@@ -83,35 +76,64 @@ def _beta_params_modified(w, lam=4.0):
     d1 = (t_m - mu) * (t_p - t_o)
     d2 = mu - t_o
     d3 = t_p - mu
-    if abs(d1) < 1e-12 or abs(d2) < 1e-12 or abs(d3) < 1e-12:
-        # Вырожденный случай — используем симметричную бету
+    if abs(d1) < 10**(-12) or abs(d2) < 10**(-12) or abs(d3) < 10**(-12):
         return 2.0, 2.0, t_o, t_p
     alpha = ((mu - t_o) * (2 * t_m - t_o - t_p)) / d1
     beta = alpha * d3 / d2
-    # Ограничиваем снизу, чтобы избежать вырождения в дельта-функцию
-    return max(alpha, 1.0 + 1e-9), max(beta, 1.0 + 1e-9), t_o, t_p
+    return max(alpha, 1.0 + 0.000000001), max(beta, 1.0 + 0.000000001), t_o, t_p
 
+def norm_cdf(x: float, mu: float, sigma: float) -> float:
+    """Кумулятивная функция стандартного нормального распределения."""
+    if sigma <= 0:
+        return 1.0 if x >= mu else 0.0
+    return 0.5 * (1 + math.erf((x - mu) / (sigma * math.sqrt(2))))
 
-def monte_carlo_pert(works, T_target, N=10000, seed=42):
+def monte_carlo_pert(works: List[Dict[str, Any]], T_target: float, N: int = 10000, seed: int = 42) -> Dict[str, Any]:
     _validate(works)
     if N < 100:
         raise PERTError("N должно быть ≥ 100.")
+    
     order = topo_sort(works)
     by_id = {w['id']: w for w in works}
     rng = np.random.default_rng(seed)
 
-    # --- 1. Параметры распределений ---
+    # параметры распредлений
     params = {}
     for w in works:
         a, b, lo, hi = _beta_params_modified(w)
         params[w['id']] = WorkStats(
-            id=w['id'],
-            t_e=(w['t_o'] + 4 * w['t_m'] + w['t_p']) / 6,
-            var=((w['t_p'] - w['t_o']) / 6) ** 2,
-            alpha=a, beta=b, lo=lo, hi=hi,
+            id=w['id'], t_e=(w['t_o'] + 4 * w['t_m'] + w['t_p']) / 6,
+            var=((w['t_p'] - w['t_o']) / 6) ** 2, alpha=a, beta=b, lo=lo, hi=hi,
         )
 
-    # --- 2. Генерация выборок ---
+    # жетерминированный критический путь (для классического)
+    det_ES, det_EF, det_pred = {}, {}, {}
+    for wid in order:
+        w = by_id[wid]
+        if w['preds']:
+            best_p = max(w['preds'], key=lambda p: det_EF[p])
+            det_ES[wid] = det_EF[best_p]
+            det_pred[wid] = best_p
+        else:
+            det_ES[wid] = 0.0
+            det_pred[wid] = None
+        det_EF[wid] = det_ES[wid] + params[wid].t_e
+
+    end_node = max(det_EF, key=det_EF.get)
+    T_classic_mean = det_EF[end_node]
+    
+    cp = []
+    curr = end_node
+    while curr is not None:
+        cp.append(curr)
+        curr = det_pred[curr]
+    cp.reverse()
+    
+    T_classic_var = sum(params[wid].var for wid in cp)
+    T_classic_std = math.sqrt(T_classic_var)
+    P_target_classic = norm_cdf(T_target, T_classic_mean, T_classic_std)
+
+    # генерация выборок 
     samples = {}
     for wid, p in params.items():
         if p.hi <= p.lo + 1e-12:
@@ -119,8 +141,6 @@ def monte_carlo_pert(works, T_target, N=10000, seed=42):
         else:
             x = rng.beta(p.alpha, p.beta, size=N)
             samples[wid] = x * (p.hi - p.lo) + p.lo
-
-    # --- 3. Прямой проход: ES / EF ---
     ES, EF = {}, {}
     for wid in order:
         w = by_id[wid]
@@ -137,7 +157,6 @@ def monte_carlo_pert(works, T_target, N=10000, seed=42):
     finals = [w['id'] for w in works if not succ[w['id']]]
     T = np.maximum.reduce([EF[f] for f in finals])
 
-    # --- 4. Обратный проход: LS / LF / slack ---
     LS, LF = {}, {}
     for wid in reversed(order):
         if succ[wid]:
@@ -146,41 +165,29 @@ def monte_carlo_pert(works, T_target, N=10000, seed=42):
             LF[wid] = T.copy()
         LS[wid] = LF[wid] - samples[wid]
 
-    # --- 5. Стохастическая критичность и чувствительность ---
     for wid in order:
         slack = LS[wid] - ES[wid]
         params[wid].criticality = float(np.mean(slack < 1e-9))
         params[wid].slack_mean = float(np.mean(slack))
-
         s = samples[wid]
-        if np.std(s) < 1e-12 or np.std(T) < 1e-12:
+        if np.std(s) < 10**(-12) or np.std(T) < 10**(-12):
             params[wid].sensitivity = 0.0
         else:
             corr = np.corrcoef(s, T)[0, 1]
             params[wid].sensitivity = float(corr) if np.isfinite(corr) else 0.0
 
-    # --- 6. Детерминированная оценка (по t_e) ---
-    det_EF = {}
-    for wid in order:
-        pred_max = max((det_EF[p] for p in by_id[wid]['preds']), default=0.0)
-        det_EF[wid] = pred_max + params[wid].t_e
-    T_det = max(det_EF.values())
-
-    # --- 7. Дополнительные метрики ---
-    # EMV (expected monetary value риска) — если заданы стоимости
-    # Здесь просто оставим как задел.
-
-    # Вероятность уложиться в срок с учётом запаса
     P_target = float(np.mean(T <= T_target))
-    
-    # Условное мат. ожидание превышения (CVaR / Expected Shortfall)
     over = T[T > T_target]
     expected_overrun = float(np.mean(over - T_target)) if len(over) else 0.0
 
     return {
         'mean': float(np.mean(T)),
         'std': float(np.std(T, ddof=1)) if N > 1 else 0.0,
-        'T_det': float(T_det),
+        'T_det': float(T_classic_mean),
+        'classic_mean': float(T_classic_mean),
+        'classic_std': float(T_classic_std),
+        'classic_prob': float(P_target_classic),
+        'critical_path': cp,
         'P_target': P_target,
         'expected_overrun': expected_overrun,
         'q10': float(np.quantile(T, 0.10)),
@@ -196,16 +203,39 @@ def monte_carlo_pert(works, T_target, N=10000, seed=42):
         'T_target': T_target,
     }
 
-
 def histogram(T, bins=40):
     T = np.asarray(T, dtype=float)
-    # Обрезаем выбросы для читаемости графика
     lo, hi = float(np.percentile(T, 1)), float(np.percentile(T, 99))
     counts, edges = np.histogram(T, bins=bins, range=(lo, hi))
     cum_counts = np.cumsum(counts)
     cum_prob = (cum_counts / cum_counts[-1]).tolist()
-    return {
-        'edges': edges.tolist(),
-        'counts': counts.tolist(),
-        'cum_prob': cum_prob,
-    }
+    return {'edges': edges.tolist(), 'counts': counts.tolist(), 'cum_prob': cum_prob}
+def _validate(works):
+    if not works:
+        raise PERTError("Список работ пуст.")
+    ids = set()
+    for w in works:
+        wid = w.get('id')
+        if not wid:
+            raise PERTError("У работы пустой id.")
+        if wid in ids:
+            raise PERTError(f"Дублирующийся id: {wid}")
+        ids.add(wid)
+        to, tm, tp = w['t_o'], w['t_m'], w['t_p']
+        if not (float(to).is_integer() and float(tm).is_integer() and float(tp).is_integer()):
+            raise PERTError(f"Работа {wid}: длительности (t_o, t_m, t_p) должны быть целыми числами.")
+        
+        to, tm, tp = int(to), int(tm), int(tp)
+        w['t_o'], w['t_m'], w['t_p'] = to, tm, tp
+        
+        if not (to <= tm <= tp):
+            raise PERTError(f"Работа {wid}: должно быть t_o ≤ t_m ≤ t_p")
+        if to < 1:
+            raise PERTError(f"Работа {wid}: минимальная длительность t_o должна быть ≥ 1 дня.")
+            
+    for w in works:
+        for p in w['preds']:
+            if p not in ids:
+                raise PERTError(f"Работа {w['id']}: предшественник '{p}' не найден.")
+            if p == w['id']:
+                raise PERTError(f"Работа {w['id']} ссылается сама на себя.")
