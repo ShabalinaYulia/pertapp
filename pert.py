@@ -21,29 +21,6 @@ class WorkStats:
     sensitivity: float = 0.0
     slack_mean: float = 0.0
 
-def _validate(works):
-    if not works:
-        raise PERTError("Список работ пуст.")
-    ids = set()
-    for w in works:
-        wid = w.get('id')
-        if not wid:
-            raise PERTError("У работы пустой id.")
-        if wid in ids:
-            raise PERTError(f"Дублирующийся id: {wid}")
-        ids.add(wid)
-        to, tm, tp = w['t_o'], w['t_m'], w['t_p']
-        if not (to <= tm <= tp):
-            raise PERTError(f"Работа {wid}: должно быть t_o ≤ t_m ≤ t_p")
-        if to < 0:
-            raise PERTError(f"Работа {wid}: t_o < 0.")
-    for w in works:
-        for p in w['preds']:
-            if p not in ids:
-                raise PERTError(f"Работа {w['id']}: предшественник '{p}' не найден.")
-            if p == w['id']:
-                raise PERTError(f"Работа {w['id']} ссылается сама на себя.")
-
 def topo_sort(works):
     by_id = {w['id']: w for w in works}
     WHITE, GRAY, BLACK = 0, 1, 2
